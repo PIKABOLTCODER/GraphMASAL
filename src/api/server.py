@@ -47,6 +47,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def no_cache_static_assets(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.endswith((".html", ".js", ".css")):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
 # Global instances
 graph_app = build_graph()
 
@@ -693,11 +703,21 @@ async def chat_stream(request: Request, body: ChatRequest):
                         "data": json.dumps({"node": node_name, "state": summary_payload})
                     }
 
-                    if "final_response" in payload and payload.get("final_response"):
+                    if isinstance(payload, dict) and payload.get("final_response"):
                         yield {
                             "event": "message",
                             "data": json.dumps({"content": payload["final_response"]})
                         }
+
+            if not final_response:
+                final_response = (
+                    "The workflow completed, but no tutor response was generated. "
+                    "Check the backend logs for the model or retrieval error, then try again."
+                )
+                yield {
+                    "event": "message",
+                    "data": json.dumps({"content": final_response})
+                }
 
             # Persist the completed turn to MongoDB
             if final_response and body.session_id:

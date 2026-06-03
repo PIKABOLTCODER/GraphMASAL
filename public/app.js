@@ -511,23 +511,25 @@ chatForm.addEventListener('submit', async (e) => {
         const reader = res.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let fullResponse = '';
+        let streamBuffer = '';
         bubbleContent.innerHTML = ''; // strip typing dots
 
         while (true) {
             const { value, done } = await reader.read();
             if (done) break;
 
-            const chunk = decoder.decode(value, { stream: true });
-            const lines = chunk.split('\n');
+            streamBuffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+            const events = streamBuffer.split('\n\n');
+            streamBuffer = events.pop() || '';
 
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
-                if (!line.startsWith('event: ')) continue;
+            for (const rawEvent of events) {
+                const lines = rawEvent.split('\n');
+                const eventLine = lines.find(line => line.startsWith('event: '));
+                const dataLines = lines.filter(line => line.startsWith('data: '));
+                if (!eventLine || dataLines.length === 0) continue;
 
-                const eventType = line.substring(7).trim();
-                const dataLine = lines[i + 1];
-                if (!dataLine?.startsWith('data: ')) continue;
-                const dataStr = dataLine.substring(6).trim();
+                const eventType = eventLine.substring(7).trim();
+                const dataStr = dataLines.map(line => line.substring(6)).join('\n').trim();
 
                 if (eventType === 'node_update') {
                     const data = JSON.parse(dataStr);
@@ -547,17 +549,32 @@ chatForm.addEventListener('submit', async (e) => {
                     bubbleContent.innerHTML = `<span class="text-red-400">Error: ${JSON.parse(dataStr).detail}</span>`;
                     resetAgentBar();
                 }
+            }
+        }
 
-                i++; // skip data line
+        if (streamBuffer.trim()) {
+            const lines = streamBuffer.split('\n');
+            const eventLine = lines.find(line => line.startsWith('event: '));
+            const dataLines = lines.filter(line => line.startsWith('data: '));
+            if (eventLine && dataLines.length > 0) {
+                const eventType = eventLine.substring(7).trim();
+                const dataStr = dataLines.map(line => line.substring(6)).join('\n').trim();
+                if (eventType === 'message') {
+                    const data = JSON.parse(dataStr);
+                    fullResponse = data.content;
+                    bubbleContent.innerHTML = marked.parse(fullResponse);
+                } else if (eventType === 'error') {
+                    bubbleContent.innerHTML = `<span class="text-red-400">Error: ${JSON.parse(dataStr).detail}</span>`;
+                }
             }
         }
 
         // Commit to local history
         state.chatHistory.push({ role: 'user', content: text });
-        state.chatHistory.push({ role: 'assistant', content: fullResponse || 'Workflow completed.' });
+        state.chatHistory.push({ role: 'assistant', content: fullResponse || 'No assistant response received.' });
 
         if (!fullResponse) {
-            bubbleContent.innerHTML = marked.parse('Workflow completed with no specific output.');
+            bubbleContent.innerHTML = marked.parse('No assistant response was received from the backend. Please restart the server and refresh the page.');
         }
 
         // Refresh sidebar to update turn count

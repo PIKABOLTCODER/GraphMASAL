@@ -13,7 +13,7 @@ from src.pathing.msms import MSMSOptimizer
 
 # ---------------------------------------------------------
 # Global Initialization (for demo purposes)
-# ---------------------------------------------------------
+# --------a-------------------------------------------------
 load_dotenv()
 URI = os.getenv("NEO4J_URI", "")
 USER = os.getenv("NEO4J_USERNAME", "")
@@ -72,7 +72,7 @@ def hybrid_retrieval_tool(query: str, student_id: str) -> str:
     """
     conn = get_connection()
     searcher = HybridRetriever(conn)
-    results = searcher.retrieve(query, student_id, top_k=3)
+    results = searcher.retrieve(query, student_id, top_k=1)
     conn.close()
 
     if not results:
@@ -87,6 +87,59 @@ def hybrid_retrieval_tool(query: str, student_id: str) -> str:
             f"- {result['concept']} (Hybrid: {result.get('hybrid_score', 0.0):.2f}, "
             f"Similarity: {result['similarity']:.2f}, Mastery: {result['mastery']:.2f}, "
             f"Prerequisites: {prerequisites}, Related Next Concepts: {downstream})"
+        )
+    return "\n".join(lines)
+
+
+@tool
+def pdf_context_tool(query: str, student_id: str, limit: int = 2) -> str:
+    """
+    Retrieves text chunks from PDFs uploaded by the student.
+    Use this for questions that mention a PDF, document, upload, summary, or notes.
+    """
+    conn = get_connection()
+    try:
+        rows = conn.query(
+            """
+            MATCH (s:Student {id: $student_id})-[:HAS_UPLOADED]->(d:PDFDocument)-[:HAS_CHUNK]->(c:PDFChunk)
+            WITH d, c
+            ORDER BY d.updated_at DESC, c.page_number ASC, c.chunk_number ASC
+            RETURN d.file_name AS file_name,
+                   c.page_number AS page_number,
+                   c.chunk_number AS chunk_number,
+                   c.content AS content
+            LIMIT $limit
+            """,
+            {"student_id": student_id, "limit": max(1, min(int(limit), 20))},
+        )
+
+        if not rows:
+            rows = conn.query(
+                """
+                MATCH (d:PDFDocument)-[:HAS_CHUNK]->(c:PDFChunk)
+                WITH d, c
+                ORDER BY d.updated_at DESC, c.page_number ASC, c.chunk_number ASC
+                RETURN d.file_name AS file_name,
+                       c.page_number AS page_number,
+                       c.chunk_number AS chunk_number,
+                       c.content AS content
+                LIMIT $limit
+                """,
+                {"limit": max(1, min(int(limit), 20))},
+            )
+    finally:
+        conn.close()
+
+    if not rows:
+        return "No uploaded PDF chunks found for this student."
+
+    lines = [f"Uploaded PDF context for query: {query}"]
+    for row in rows:
+        content = (row["content"] or "").strip()
+        if len(content) > 900:
+            content = content[:900].rsplit(" ", 1)[0] + "..."
+        lines.append(
+            f"\n[{row['file_name']} | page {row['page_number']} | chunk {row['chunk_number']}]\n{content}"
         )
     return "\n".join(lines)
 

@@ -24,7 +24,11 @@ data_md/untitled.txt
 .vscode/
 .idea/
 
-# OS
 .DS_Store
 Thumbs.db
-.venv
+
+.venv/
+venv/
+hiienv/
+
+*.log

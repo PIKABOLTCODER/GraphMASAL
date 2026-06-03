@@ -1,3 +1,5 @@
+import logging
+
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
 from src.agents.llm import get_chat_model
@@ -68,7 +70,15 @@ def router_node(state: AgentState):
             messages.append(AIMessage(content=turn["content"]))
     messages.append(HumanMessage(content=state["user_input"]))
 
-    response = llm.invoke(messages).content
+    try:
+        response = llm.invoke(messages).content
+    except Exception as exc:
+        logging.warning("Router LLM failed; defaulting to retrieve route: %s", exc)
+        return {
+            "route": "retrieve",
+            "route_reason": "Router model unavailable; defaulted to retrieval-oriented tutoring.",
+            "long_term_memory": memory_context,
+        }
 
     route = "retrieve"
     reason = "Defaulted to retrieval-oriented tutoring."

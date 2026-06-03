@@ -89,29 +89,46 @@ class StudentManager:
         self.conn.query(query, parameters)
 
     def recall_memories(self, student_id: str, query_text: str, limit: int = 3) -> list[dict]:
-        tokens = [token.lower() for token in re.findall(r"[A-Za-z0-9_-]+", query_text) if len(token) > 2][:8]
+        tokens = [
+            token.lower()
+            for token in re.findall(r"[A-Za-z0-9_-]+", query_text)
+            if len(token) > 2
+        ][:8]
+
         query = """
-        MATCH (:Student {id: $student_id})-[:REMEMBERS]->(m:Memory)
+        MATCH (s:Student {id: $student_id})-[:REMEMBERS]->(m:Memory)
         WITH m,
-             CASE WHEN toLower(m.content) CONTAINS toLower($query_text) THEN 1.0 ELSE 0.0 END AS content_hit,
-             size([token IN $tokens WHERE toLower(m.content) CONTAINS token]) AS token_hits,
-             size([topic IN coalesce(m.topics, []) WHERE any(token IN $tokens WHERE toLower(topic) CONTAINS token OR token CONTAINS toLower(topic))]) AS topic_hits
+             CASE
+                 WHEN toLower(m.content) CONTAINS toLower($query_text)
+                 THEN 1.0
+                 ELSE 0.0
+             END AS content_hit,
+             size([
+                 token IN $tokens
+                 WHERE toLower(m.content) CONTAINS token
+                    OR any(topic IN coalesce(m.topics, []) WHERE toLower(topic) CONTAINS token)
+             ]) AS token_hits
         WITH m,
-             content_hit + (0.25 * token_hits) + (0.35 * topic_hits) + (0.4 * coalesce(m.importance, 0.0)) AS memory_score
+             content_hit + (0.25 * token_hits) + coalesce(m.importance, 0.0) AS memory_score
+        SET m.last_accessed = datetime()
         RETURN m.content AS content,
                m.memory_type AS memory_type,
                coalesce(m.topics, []) AS topics,
                memory_score
-        ORDER BY memory_score DESC, m.created_at DESC
+        ORDER BY memory_score DESC, m.last_accessed DESC
         LIMIT $limit
         """
-        parameters = {
-            "student_id": student_id,
-            "query_text": query_text,
-            "tokens": tokens,
-            "limit": limit,
-        }
-        records = self.conn.query(query, parameters)
+
+        records = self.conn.query(
+            query,
+            {
+                "student_id": student_id,
+                "query_text": query_text,
+                "tokens": tokens,
+                "limit": limit,
+            },
+        )
+
         return [
             {
                 "content": record["content"],
@@ -119,7 +136,7 @@ class StudentManager:
                 "topics": record["topics"],
                 "score": record["memory_score"],
             }
-            for record in records
+            for record in records or []
         ]
 
 if __name__ == "__main__":
