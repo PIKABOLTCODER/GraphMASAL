@@ -375,13 +375,13 @@ print(f'Misconceptions: {len(misconceptions)}')
 
 ## License
 
-MIT License (replace with your license)
+THIS IS ONLY FOR EDUCATIONAL PURPOSE
 
 ## Contact & Support
 
 For issues or questions:
 - GitHub Discussions
-- Email: [contact info]
+- Email: sonimadhav332@gmail.com
 
 ---
 
